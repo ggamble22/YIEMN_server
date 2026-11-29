@@ -1,8 +1,8 @@
 name: auth-service
 
 on:
+  # Every branch, so changes are compiled and tested before they're merged.
   push:
-    branches: [main]
     paths: ["auth-service/**", ".github/workflows/auth-service.yml"]
   pull_request:
     paths: ["auth-service/**", ".github/workflows/auth-service.yml"]
@@ -40,5 +40,7 @@ jobs:
           context: auth-service
           push: false
           tags: auth-service:${{ github.sha }}
+          # The Dockerfile fetches source from GitHub; build this exact commit.
+          build-args: GIT_REF=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

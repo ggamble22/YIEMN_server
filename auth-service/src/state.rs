@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
+use metrics_exporter_prometheus::PrometheusHandle;
 use tokio::sync::Semaphore;
 
 use crate::{
@@ -23,6 +25,9 @@ pub struct AppState {
     pub moderator: Arc<dyn Moderator>,
     /// Bounds concurrent image decodes (CPU + memory heavy).
     pub photo_jobs: Arc<Semaphore>,
+    pub started_at: DateTime<Utc>,
+    /// This instance's metrics, for the admin dashboard. `None` in tests.
+    pub metrics: Option<PrometheusHandle>,
 }
 
 impl AppState {
@@ -49,6 +54,8 @@ impl AppState {
             photos,
             moderator,
             photo_jobs: Arc::new(photo_jobs),
+            started_at: Utc::now(),
+            metrics: None,
         })
     }
 }

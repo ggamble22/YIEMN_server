@@ -58,7 +58,7 @@ pub fn display_name(raw: &str) -> Result<String, ApiError> {
 /// Normalise an icon id and check it is in the configured set.
 pub fn icon(raw: &str, allowed: &[String]) -> Result<String, ApiError> {
     let id = raw.trim().to_lowercase();
-    if allowed.iter().any(|a| *a == id) {
+    if allowed.contains(&id) {
         Ok(id)
     } else {
         Err(ApiError::Validation(

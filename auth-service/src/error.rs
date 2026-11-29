@@ -82,6 +82,7 @@ impl From<RepoError> for ApiError {
             RepoError::EmailTaken => {
                 Self::Conflict("an account with this email already exists".into())
             }
+            RepoError::InvalidCursor => Self::Validation("invalid page cursor".into()),
             RepoError::Other(e) => Self::Internal(e),
         }
     }

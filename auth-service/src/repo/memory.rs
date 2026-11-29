@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{ProfileUpdate, Repo, RepoError, RepoResult};
+use super::{ProfileUpdate, Repo, RepoError, RepoResult, StorageStats, UserPage};
 use crate::models::{Session, User};
 
 #[derive(Default)]
@@ -112,5 +112,46 @@ impl Repo for MemoryRepo {
 
     async fn ping(&self) -> RepoResult<()> {
         Ok(())
+    }
+
+    async fn list_users(&self, limit: usize, cursor: Option<&str>) -> RepoResult<UserPage> {
+        let after = cursor.and_then(|c| Uuid::parse_str(c).ok());
+        let g = self.lock();
+        // UUIDv7 ids sort by creation time, so this is oldest-first.
+        let mut users: Vec<&User> = g
+            .users
+            .values()
+            .filter(|u| after.is_none_or(|a| u.id > a))
+            .collect();
+        users.sort_by_key(|u| u.id);
+        let has_more = users.len() > limit;
+        let users: Vec<User> = users.into_iter().take(limit).cloned().collect();
+        let next_cursor = if has_more {
+            users.last().map(|u| u.id.to_string())
+        } else {
+            None
+        };
+        Ok(UserPage { users, next_cursor })
+    }
+
+    async fn list_sessions(&self, user_id: Uuid) -> RepoResult<Vec<Session>> {
+        let mut sessions: Vec<Session> = self
+            .lock()
+            .sessions
+            .values()
+            .filter(|s| s.user_id == user_id)
+            .cloned()
+            .collect();
+        sessions.sort_by_key(|s| s.created_at);
+        Ok(sessions)
+    }
+
+    async fn stats(&self) -> RepoResult<StorageStats> {
+        let g = self.lock();
+        Ok(StorageStats {
+            users: Some(g.users.len() as u64),
+            sessions: Some(g.sessions.len() as u64),
+            ..Default::default()
+        })
     }
 }
