@@ -3,6 +3,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use auth_service::{
     app, aws,
     config::{Config, PhotoModeration, PhotoStorage, StorageBackend},
+    internal_app,
     media::{
         Moderator, PhotoStore,
         moderation::{NoModeration, RekognitionModerator},
@@ -13,7 +14,6 @@ use auth_service::{
     state::AppState,
     tls,
 };
-use axum::{Router, routing::get};
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -79,7 +79,11 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
-    let state = AppState::new(config.clone(), repo, photos, moderator)?;
+    let mut state = AppState::new(config.clone(), repo, photos, moderator)?;
+    state.metrics = Some(metrics.clone());
+    if config.admin_token.is_some() {
+        tracing::info!("admin dashboard enabled at /admin");
+    }
 
     // Keep the rate limiter's memory bounded.
     let limiter = state.limiter.clone();
@@ -91,18 +95,13 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
-    // Metrics on a separate port so they're never exposed through the public ingress.
-    let metrics_app = Router::new().route(
-        "/metrics",
-        get(move || {
-            let metrics = metrics.clone();
-            async move { metrics.render() }
-        }),
-    );
-    let metrics_listener = TcpListener::bind(config.metrics_addr).await?;
+    // Metrics + admin dashboard on a separate, internal-only port, so they're
+    // never exposed through the public ingress.
+    let internal_listener = TcpListener::bind(config.metrics_addr).await?;
+    let internal = internal_app(state.clone());
     tokio::spawn(async move {
-        if let Err(err) = axum::serve(metrics_listener, metrics_app).await {
-            tracing::error!(error = %err, "metrics server stopped");
+        if let Err(err) = axum::serve(internal_listener, internal).await {
+            tracing::error!(error = %err, "internal server stopped");
         }
     });
 

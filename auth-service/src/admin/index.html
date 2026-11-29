@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>YIEMN Admin</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --ink: #18202a; --muted: #5d6875; --line: #e2e6eb;
+    --accent: #2f6fde; --accent-ink: #ffffff; --ok: #1d8a4e; --warn: #b26a00; --bad: #c33a32;
+    --ok-bg: #e5f4ec; --warn-bg: #fbf0dc; --bad-bg: #fbe7e5; --chip: #eef1f5;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1419; --panel: #171e26; --ink: #e6eaef; --muted: #98a3b0; --line: #2a333e;
+      --accent: #5b93f0; --accent-ink: #0b1220; --ok: #4cc47f; --warn: #e0a640; --bad: #f0766d;
+      --ok-bg: #16301f; --warn-bg: #33270f; --bad-bg: #3a1a18; --chip: #222b36;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+
+  /* ---- sign-in ---- */
+  #login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  .login-card { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 28px; box-shadow: var(--shadow); }
+  .login-card h1 { margin: 0 0 4px; font-size: 20px; }
+  .login-card p { margin: 0 0 18px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type=password], input[type=search], select {
+    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn { padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .error { color: var(--bad); margin-top: 10px; min-height: 1.4em; }
+
+  /* ---- layout ---- */
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 1200px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .bar h1 { margin: 0; font-size: 16px; }
+  .spacer { flex: 1; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; }
+  section { margin-bottom: 28px; }
+  h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 600; background: var(--chip); color: var(--muted); }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.bad { background: var(--bad-bg); color: var(--bad); }
+
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; box-shadow: var(--shadow); min-width: 0; }
+  .card .k { color: var(--muted); font-size: 12.5px; }
+  .card .v { font-size: 22px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .card .s { color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
+
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; overflow-wrap: anywhere; }
+
+  /* ---- users ---- */
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .toolbar input { flex: 1 1 260px; }
+  .toolbar select { width: auto; }
+  .table-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; box-shadow: var(--shadow); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12.5px; color: var(--muted); font-weight: 600; background: var(--panel); }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--chip); }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.wrap { white-space: normal; overflow-wrap: anywhere; }
+  .empty { padding: 28px; text-align: center; color: var(--muted); }
+  .pager { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--chip); display: inline-grid; place-items: center;
+    font-size: 12px; font-weight: 700; color: var(--muted); overflow: hidden; vertical-align: middle; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .role { padding: 2px 8px; border-radius: 6px; background: var(--chip); font-size: 12px; }
+
+  /* ---- detail drawer ---- */
+  #drawer { position: fixed; inset: 0; z-index: 5; display: flex; justify-content: flex-end; background: rgba(0,0,0,.35); }
+  .drawer-panel { width: min(520px, 100%); height: 100%; overflow-y: auto; background: var(--panel); padding: 20px; border-left: 1px solid var(--line); }
+  .drawer-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .drawer-head .avatar { width: 48px; height: 48px; font-size: 18px; }
+  .drawer-head h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+  .session { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  .session .ua { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+
+<!-- Sign-in -->
+<div id="login">
+  <form class="login-card" id="login-form" autocomplete="off">
+    <h1>YIEMN Admin</h1>
+    <p class="muted">Server status and accounts. Read-only.</p>
+    <label for="token">Admin token</label>
+    <input type="password" id="token" required minlength="32" placeholder="ADMIN_TOKEN">
+    <div class="error" id="login-error" role="alert"></div>
+    <button class="btn primary" type="submit" style="width:100%">Sign in</button>
+  </form>
+</div>
+
+<!-- Dashboard -->
+<div id="app" class="hidden">
+  <header>
+    <div class="bar">
+      <h1>YIEMN Admin</h1>
+      <span class="pill" id="overall">Checking…</span>
+      <span class="spacer"></span>
+      <span class="muted" id="updated"></span>
+      <label class="muted" style="display:flex;gap:6px;align-items:center;font-weight:400;margin:0">
+        <input type="checkbox" id="auto" checked> Auto-refresh
+      </label>
+      <button class="btn" id="refresh">Refresh</button>
+      <button class="btn" id="signout">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>Server</h2>
+      <div class="grid" id="server-cards"></div>
+    </section>
+
+    <section>
+      <h2>Database <span class="pill" id="db-pill">–</span></h2>
+      <div class="grid" id="db-cards"></div>
+    </section>
+
+    <section>
+      <h2>Activity <span class="muted" style="font-weight:400;font-size:12.5px">since this server started</span></h2>
+      <div class="grid" id="activity-cards"></div>
+    </section>
+
+    <section>
+      <h2>Configuration</h2>
+      <div class="card"><dl class="kv" id="config"></dl></div>
+    </section>
+
+    <section>
+      <h2>Accounts</h2>
+      <form class="toolbar" id="search-form">
+        <input type="search" id="search" placeholder="Find by email or user ID" aria-label="Find by email or user ID">
+        <button class="btn primary" type="submit">Find</button>
+        <button class="btn" type="button" id="clear">Show all</button>
+        <select id="page-size" aria-label="Rows per page">
+          <option value="25">25 / page</option>
+          <option value="50" selected>50 / page</option>
+          <option value="100">100 / page</option>
+        </select>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Name</th><th>Email</th><th>Role</th><th>Created</th><th>User ID</th></tr></thead>
+          <tbody id="users"></tbody>
+        </table>
+        <div class="empty hidden" id="users-empty">No accounts found.</div>
+      </div>
+      <div class="pager">
+        <button class="btn" id="prev" disabled>← Previous</button>
+        <button class="btn" id="next" disabled>Next →</button>
+        <span class="muted" id="page-info"></span>
+      </div>
+      <p class="muted" id="users-note" style="font-size:12.5px"></p>
+    </section>
+  </main>
+</div>
+
+<!-- User detail -->
+<div id="drawer" class="hidden" role="dialog" aria-modal="true" aria-labelledby="d-name">
+  <div class="drawer-panel">
+    <div class="drawer-head">
+      <span class="avatar" id="d-avatar"></span>
+      <div style="min-width:0;flex:1"><h3 id="d-name"></h3><div class="muted" id="d-email"></div></div>
+      <button class="btn" id="d-close" aria-label="Close">✕</button>
+    </div>
+    <dl class="kv" id="d-fields"></dl>
+    <h2 style="margin-top:20px">Signed-in devices</h2>
+    <div id="d-sessions"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// Everything shown comes from user-controlled data (names, emails, user
+// agents), so it is only ever inserted with textContent — never innerHTML.
+
+const $ = (id) => document.getElementById(id);
+const store = {
+  get() { try { return sessionStorage.getItem("adminToken"); } catch { return null; } },
+  set(v) { try { sessionStorage.setItem("adminToken", v); } catch {} },
+  clear() { try { sessionStorage.removeItem("adminToken"); } catch {} },
+};
+let token = store.get();
+let timer = null;
+let cursors = [null];   // cursor for each page we've visited
+let pageIndex = 0;
+
+class AuthError extends Error {}
+
+async function api(path) {
+  const res = await fetch(path, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+  if (res.status === 401) throw new AuthError("That token isn't valid.");
+  let body = null;
+  try { body = await res.json(); } catch {}
+  if (!res.ok) throw new Error((body && body.error && body.error.message) || ("HTTP " + res.status));
+  return body;
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) {
+    if (c == null) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+const fmtNum = (n) => (n == null ? "–" : Number(n).toLocaleString());
+const fmtDate = (s) => (s ? new Date(s).toLocaleString() : "–");
+function fmtDuration(secs) {
+  if (secs == null) return "–";
+  const d = Math.floor(secs / 86400), h = Math.floor(secs % 86400 / 3600), m = Math.floor(secs % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${secs % 60}s`;
+}
+function fmtBytes(b) {
+  if (b == null) return "–";
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return `${b.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+function card(k, v, s) {
+  return el("div", { class: "card" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v), s ? el("div", { class: "s" }, s) : null);
+}
+function setPill(node, kind, text) { node.className = "pill " + kind; node.textContent = text; }
+
+function avatar(user) {
+  const span = el("span", { class: "avatar" });
+  const icon = user.icon;
+  if (icon && icon.type === "photo") {
+    const img = el("img", { alt: "" });
+    img.src = icon.url;
+    img.onerror = () => { span.textContent = initials(user); };
+    span.append(img);
+  } else {
+    span.textContent = icon && icon.type === "preset" ? icon.id.slice(0, 2).toUpperCase() : initials(user);
+    if (icon && icon.type === "preset") span.title = "Preset icon: " + icon.id;
+  }
+  return span;
+}
+function initials(u) { return (u.display_name || u.email || "?").trim().slice(0, 1).toUpperCase(); }
+
+// ---------- status ----------
+
+async function loadStatus() {
+  const st = await api("/v1/admin/status");
+  const db = st.database, m = st.metrics, c = st.config;
+
+  setPill($("overall"), db.reachable ? "ok" : "bad", db.reachable ? "Healthy" : "Database unreachable");
+  setPill($("db-pill"), db.reachable ? "ok" : "bad", db.reachable ? "Connected" : "Unreachable");
+  $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
+
+  $("server-cards").replaceChildren(
+    card("Status", db.reachable ? "Running" : "Degraded", st.service + " v" + st.version),
+    card("Uptime", fmtDuration(st.uptime_secs), "since " + fmtDate(st.started_at)),
+    card("HTTPS", { off: "Off", certificate: "Certificate", "self-signed": "Self-signed" }[c.tls] || c.tls, "listening on " + c.bind_addr),
+  );
+
+  const stats = db.stats || {};
+  const dbCards = [
+    card("Backend", db.backend === "dynamodb" ? "DynamoDB" : "In-memory", db.backend === "dynamodb" ? "table " + db.table : "data is lost on restart"),
+    card("Latency", db.reachable ? db.latency_ms + " ms" : "–", db.error || "round trip to the database"),
+  ];
+  if (stats.users != null) dbCards.push(card("Accounts", fmtNum(stats.users)));
+  if (stats.sessions != null) dbCards.push(card("Sessions", fmtNum(stats.sessions), "signed-in devices"));
+  if (stats.approx_items != null) dbCards.push(card("Items (approx.)", fmtNum(stats.approx_items), "accounts + emails + sessions; AWS updates ~6-hourly"));
+  if (stats.approx_size_bytes != null) dbCards.push(card("Table size (approx.)", fmtBytes(stats.approx_size_bytes)));
+  $("db-cards").replaceChildren(...dbCards);
+
+  if (m) {
+    const cls = m.requests_by_class || {};
+    const errors = (cls["5xx"] || 0);
+    $("activity-cards").replaceChildren(
+      card("Requests", fmtNum(m.requests_total), `${fmtNum(cls["2xx"] || 0)} ok · ${fmtNum(cls["4xx"] || 0)} client errors`),
+      card("Server errors", fmtNum(errors), m.requests_total ? (100 * errors / m.requests_total).toFixed(2) + "% of requests" : "5xx responses"),
+      card("Sign-ups", fmtNum(m.signups)),
+      card("Logins", fmtNum(m.logins), fmtNum(m.login_failures) + " failed"),
+      card("Rate-limited", fmtNum(m.rate_limited), "blocked requests"),
+      card("Token reuse", fmtNum(m.refresh_reuse_detected), "possible stolen sessions"),
+      card("Photo uploads", fmtNum(m.photo_uploads), fmtNum(m.photo_uploads_rejected) + " rejected by moderation"),
+    );
+  } else {
+    $("activity-cards").replaceChildren(el("div", { class: "muted" }, "Metrics aren't available on this server."));
+  }
+
+  const cfgRows = [
+    ["Photo storage", c.photo_storage],
+    ["Photo moderation", c.photo_moderation === "off" ? "off (not for production)" : c.photo_moderation],
+    ["Who can upload photos", (c.photo_icon_roles || []).join(", ") || "nobody"],
+    ["Rate limit", c.rate_limit_per_minute ? c.rate_limit_per_minute + " / minute per IP" : "off"],
+    ["Access-token lifetime", fmtDuration(c.access_token_ttl_secs)],
+    ["Refresh-token lifetime", fmtDuration(c.refresh_token_ttl_secs)],
+  ];
+  $("config").replaceChildren(...cfgRows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
+}
+
+// ---------- users ----------
+
+let searchTerm = "";
+
+async function loadUsers() {
+  const size = $("page-size").value;
+  let path;
+  if (searchTerm) {
+    const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(searchTerm);
+    path = "/v1/admin/users?" + new URLSearchParams(isId ? { id: searchTerm } : { email: searchTerm });
+  } else {
+    const params = { limit: size };
+    if (cursors[pageIndex]) params.cursor = cursors[pageIndex];
+    path = "/v1/admin/users?" + new URLSearchParams(params);
+  }
+  const data = await api(path);
+  const rows = data.users.map((u) => {
+    const tr = el("tr", { tabindex: "0" },
+      el("td", {}, avatar(u)),
+      el("td", { class: "wrap" }, u.display_name),
+      el("td", { class: "wrap" }, u.email),
+      el("td", {}, el("span", { class: "role" }, u.role)),
+      el("td", {}, fmtDate(u.created_at)),
+      el("td", { class: "mono muted" }, u.id),
+    );
+    const open = () => openUser(u.id);
+    tr.addEventListener("click", open);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+    return tr;
+  });
+  $("users").replaceChildren(...rows);
+  $("users-empty").classList.toggle("hidden", rows.length > 0);
+
+  if (searchTerm) {
+    $("prev").disabled = $("next").disabled = true;
+    $("page-info").textContent = rows.length ? "1 match" : "";
+  } else {
+    if (data.next_cursor) cursors[pageIndex + 1] = data.next_cursor; else cursors.length = pageIndex + 1;
+    $("prev").disabled = pageIndex === 0;
+    $("next").disabled = !data.next_cursor;
+    $("page-info").textContent = "Page " + (pageIndex + 1);
+  }
+}
+
+async function openUser(id) {
+  const { user, sessions } = await api("/v1/admin/users/" + encodeURIComponent(id));
+  $("d-avatar").replaceWith(Object.assign(avatar(user), { id: "d-avatar" }));
+  $("d-name").textContent = user.display_name;
+  $("d-email").textContent = user.email;
+  const icon = user.icon ? (user.icon.type === "photo" ? "Photo" : "Preset: " + user.icon.id) : "None";
+  const fields = [["Role", user.role], ["Icon", icon], ["Created", fmtDate(user.created_at)],
+    ["Last updated", fmtDate(user.updated_at)], ["User ID", user.id]];
+  $("d-fields").replaceChildren(...fields.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { class: k === "User ID" ? "mono" : "" }, v)]));
+  $("d-sessions").replaceChildren(...(sessions.length ? sessions.map((s) =>
+    el("div", { class: "session" },
+      el("div", {}, el("span", { class: "pill " + (s.expired ? "" : "ok") }, s.expired ? "Expired" : "Active"), "  ",
+        el("span", { class: "muted" }, "signed in " + fmtDate(s.created_at))),
+      el("div", { class: "ua muted", style: "margin-top:6px" }, s.user_agent || "Unknown device"),
+      el("div", { class: "muted", style: "font-size:12.5px;margin-top:4px" }, (s.expired ? "expired " : "expires ") + fmtDate(s.expires_at)),
+    )) : [el("p", { class: "muted" }, "Not signed in on any device.")]));
+  $("drawer").classList.remove("hidden");
+  $("d-close").focus();
+}
+function closeDrawer() { $("drawer").classList.add("hidden"); }
+
+// ---------- wiring ----------
+
+async function guarded(fn) {
+  try { await fn(); }
+  catch (e) {
+    if (e instanceof AuthError) { signOut(e.message); return; }
+    console.error(e);
+    setPill($("overall"), "bad", "Error: " + e.message);
+  }
+}
+
+async function start() {
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  await guarded(async () => { await loadStatus(); await loadUsers(); });
+  schedule();
+}
+function schedule() {
+  clearInterval(timer);
+  if ($("auto").checked) timer = setInterval(() => guarded(loadStatus), 10000);
+}
+function signOut(message) {
+  clearInterval(timer);
+  token = null; store.clear();
+  $("app").classList.add("hidden"); closeDrawer();
+  $("login").classList.remove("hidden");
+  $("login-error").textContent = message || "";
+  $("token").value = ""; $("token").focus();
+}
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  token = $("token").value.trim();
+  $("login-error").textContent = "";
+  try { await api("/v1/admin/status"); store.set(token); start(); }
+  catch (err) { token = null; $("login-error").textContent = err.message; }
+});
+$("signout").addEventListener("click", () => signOut());
+$("refresh").addEventListener("click", () => guarded(async () => { await loadStatus(); await loadUsers(); }));
+$("auto").addEventListener("change", schedule);
+$("search-form").addEventListener("submit", (e) => {
+  e.preventDefault(); searchTerm = $("search").value.trim(); guarded(loadUsers);
+});
+$("clear").addEventListener("click", () => {
+  $("search").value = ""; searchTerm = ""; cursors = [null]; pageIndex = 0; guarded(loadUsers);
+});
+$("page-size").addEventListener("change", () => { cursors = [null]; pageIndex = 0; guarded(loadUsers); });
+$("next").addEventListener("click", () => { pageIndex++; guarded(loadUsers); });
+$("prev").addEventListener("click", () => { pageIndex = Math.max(0, pageIndex - 1); guarded(loadUsers); });
+$("d-close").addEventListener("click", closeDrawer);
+$("drawer").addEventListener("click", (e) => { if (e.target === $("drawer")) closeDrawer(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+
+$("users-note").textContent = "Accounts are listed in storage order. Use Find for an exact email or user ID.";
+if (token) start(); else $("token").focus();
+</script>
+</body>
+</html>

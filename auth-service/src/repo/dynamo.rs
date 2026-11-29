@@ -23,10 +23,11 @@ use aws_sdk_dynamodb::{
     operation::{transact_write_items::TransactWriteItemsError, update_item::UpdateItemError},
     types::{AttributeValue, DeleteRequest, Put, ReturnValue, TransactWriteItem, WriteRequest},
 };
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{ProfileUpdate, Repo, RepoError, RepoResult};
+use super::{ProfileUpdate, Repo, RepoError, RepoResult, StorageStats, UserPage};
 use crate::{
     config::Config,
     models::{Icon, Role, Session, User},
@@ -184,6 +185,24 @@ fn item_to_session(item: &Item) -> anyhow::Result<Session> {
         expires_at: get_time(item, "expires_at")?,
         user_agent: get_s(item, "user_agent").ok().map(str::to_string),
     })
+}
+
+/// Scan position as an opaque, URL-safe string: base64 of `["<pk>","<sk>"]`.
+fn encode_cursor(key: &Item) -> RepoResult<String> {
+    let pk = get_s(key, "pk")?;
+    let sk = get_s(key, "sk")?;
+    let json = serde_json::to_vec(&[pk, sk]).map_err(|e| RepoError::Other(e.into()))?;
+    Ok(URL_SAFE_NO_PAD.encode(json))
+}
+
+fn decode_cursor(cursor: &str) -> RepoResult<Item> {
+    let bad = || RepoError::InvalidCursor;
+    let json = URL_SAFE_NO_PAD.decode(cursor).map_err(|_| bad())?;
+    let [pk, sk]: [String; 2] = serde_json::from_slice(&json).map_err(|_| bad())?;
+    Ok(HashMap::from([
+        ("pk".to_string(), s(pk)),
+        ("sk".to_string(), s(sk)),
+    ]))
 }
 
 // ---------- Repo impl ----------
@@ -472,6 +491,84 @@ impl Repo for DynamoRepo {
             }
         }
         Ok(())
+    }
+
+    async fn list_users(&self, limit: usize, cursor: Option<&str>) -> RepoResult<UserPage> {
+        let mut start_key = cursor.map(decode_cursor).transpose()?;
+        let mut users = Vec::with_capacity(limit);
+        // Scan's Limit counts items *read*, before the filter, so asking for at
+        // most `remaining` can never return more users than we have room for
+        // (and so never skips any). Bound the calls so a sparse table can't
+        // turn one page into a full-table scan.
+        for _ in 0..20 {
+            let remaining = limit - users.len();
+            if remaining == 0 {
+                break;
+            }
+            let out = self
+                .client
+                .scan()
+                .table_name(&self.table)
+                .filter_expression("entity = :user")
+                .expression_attribute_values(":user", s("user"))
+                .limit(remaining.min(1000) as i32)
+                .set_exclusive_start_key(start_key.take())
+                .send()
+                .await
+                .map_err(|e| sdk_err("Scan", e))?;
+            for item in out.items() {
+                users.push(item_to_user(item)?);
+            }
+            match out.last_evaluated_key() {
+                Some(k) if !k.is_empty() => start_key = Some(k.clone()),
+                _ => break,
+            }
+        }
+        let next_cursor = start_key.as_ref().map(encode_cursor).transpose()?;
+        Ok(UserPage { users, next_cursor })
+    }
+
+    async fn list_sessions(&self, user_id: Uuid) -> RepoResult<Vec<Session>> {
+        let mut sessions = Vec::new();
+        let mut start_key: Option<Item> = None;
+        loop {
+            let out = self
+                .client
+                .query()
+                .table_name(&self.table)
+                .key_condition_expression("pk = :pk AND begins_with(sk, :prefix)")
+                .expression_attribute_values(":pk", s(user_pk(user_id)))
+                .expression_attribute_values(":prefix", s(SESSION_PREFIX))
+                .set_exclusive_start_key(start_key.take())
+                .send()
+                .await
+                .map_err(|e| sdk_err("Query", e))?;
+            for item in out.items() {
+                sessions.push(item_to_session(item)?);
+            }
+            match out.last_evaluated_key() {
+                Some(k) if !k.is_empty() => start_key = Some(k.clone()),
+                _ => break,
+            }
+        }
+        sessions.sort_by_key(|s| s.created_at);
+        Ok(sessions)
+    }
+
+    async fn stats(&self) -> RepoResult<StorageStats> {
+        let out = self
+            .client
+            .describe_table()
+            .table_name(&self.table)
+            .send()
+            .await
+            .map_err(|e| sdk_err("DescribeTable", e))?;
+        let table = out.table();
+        Ok(StorageStats {
+            approx_items: table.and_then(|t| t.item_count()),
+            approx_size_bytes: table.and_then(|t| t.table_size_bytes()),
+            ..Default::default()
+        })
     }
 
     async fn ping(&self) -> RepoResult<()> {

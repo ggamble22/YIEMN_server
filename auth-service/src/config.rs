@@ -42,6 +42,8 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     /// HTTPS settings (see `crate::tls`).
     pub tls: TlsMode,
+    /// Secret for the admin dashboard (`/admin`). `None` disables it entirely.
+    pub admin_token: Option<String>,
     pub metrics_addr: SocketAddr,
     pub storage: StorageBackend,
     pub dynamodb_table: String,
@@ -200,6 +202,14 @@ impl Config {
             "0.0.0.0:8080"
         };
 
+        let admin_token = std::env::var("ADMIN_TOKEN")
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        if admin_token.as_ref().is_some_and(|t| t.len() < 32) {
+            bail!("ADMIN_TOKEN must be at least 32 characters (try `openssl rand -base64 32`)");
+        }
+
         let default_hashes = std::thread::available_parallelism()
             .map(|n| n.get() * 2)
             .unwrap_or(4);
@@ -207,6 +217,7 @@ impl Config {
         Ok(Self {
             bind_addr: parse_env("BIND_ADDR", default_bind)?,
             tls,
+            admin_token,
             metrics_addr: parse_env("METRICS_ADDR", "0.0.0.0:9090")?,
             storage,
             dynamodb_table: env_or("DYNAMODB_TABLE", "auth"),
@@ -243,6 +254,7 @@ impl Config {
         Self {
             bind_addr: "127.0.0.1:0".parse().expect("valid addr"),
             tls: TlsMode::Off,
+            admin_token: None,
             metrics_addr: "127.0.0.1:0".parse().expect("valid addr"),
             storage: StorageBackend::Memory,
             dynamodb_table: "auth-test".into(),

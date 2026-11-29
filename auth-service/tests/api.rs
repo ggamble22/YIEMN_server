@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use auth_service::{
     app,
     config::Config,
+    internal_app,
     media::{
         ModerationVerdict, Moderator, PhotoStore, moderation::NoModeration, store::MemoryPhotoStore,
     },
@@ -729,4 +730,222 @@ async fn photo_route_rejects_invalid_keys() {
     ] {
         assert_eq!(get_raw(&app, uri).await.0, StatusCode::NOT_FOUND, "{uri}");
     }
+}
+
+// ---------- admin dashboard ----------
+
+const ADMIN_TOKEN: &str = "test-admin-token-that-is-at-least-32-chars";
+
+/// (public app, internal app) sharing one state, with the dashboard enabled.
+fn admin_apps() -> (Router, Router) {
+    let mut config = Config::test_default();
+    config.admin_token = Some(ADMIN_TOKEN.into());
+    let state = AppState::new(
+        config,
+        Arc::new(MemoryRepo::default()),
+        Arc::new(MemoryPhotoStore::default()),
+        Arc::new(NoModeration),
+    )
+    .expect("state");
+    (app(state.clone()), internal_app(state))
+}
+
+#[tokio::test]
+async fn admin_is_disabled_without_a_token() {
+    let state = AppState::new(
+        Config::test_default(),
+        Arc::new(MemoryRepo::default()),
+        Arc::new(MemoryPhotoStore::default()),
+        Arc::new(NoModeration),
+    )
+    .unwrap();
+    let internal = internal_app(state);
+    assert_eq!(get_raw(&internal, "/admin").await.0, StatusCode::NOT_FOUND);
+    let (status, _) = Req::new("GET", "/v1/admin/status")
+        .bearer("anything-at-all-anything-at-all-anything")
+        .send(&internal)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn admin_requires_the_token_and_is_not_public() {
+    let (public, internal) = admin_apps();
+    assert_eq!(
+        Req::new("GET", "/v1/admin/status").send(&internal).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        Req::new("GET", "/v1/admin/status")
+            .bearer("wrong-token-wrong-token-wrong-token-wrong")
+            .send(&internal)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    // A normal user's access token is not an admin token.
+    let body = signup(&public, "sneaky@example.com").await;
+    assert_eq!(
+        Req::new("GET", "/v1/admin/status")
+            .bearer(s(&body, "access_token"))
+            .send(&internal)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    // The public app doesn't serve the dashboard at all.
+    assert_eq!(get_raw(&public, "/admin").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        Req::new("GET", "/v1/admin/status")
+            .bearer(ADMIN_TOKEN)
+            .send(&public)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn admin_page_is_served_with_security_headers() {
+    let (_, internal) = admin_apps();
+    let (status, headers, body) = get_raw(&internal, "/admin").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/html")
+    );
+    assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
+    assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY");
+    assert!(String::from_utf8(body).unwrap().contains("<title>"));
+}
+
+#[tokio::test]
+async fn admin_status_reports_health_and_counts() {
+    let (public, internal) = admin_apps();
+    signup(&public, "count1@example.com").await;
+    signup(&public, "count2@example.com").await;
+
+    let (status, body) = Req::new("GET", "/v1/admin/status")
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["service"], "auth-service");
+    assert_eq!(body["database"]["backend"], "memory");
+    assert_eq!(body["database"]["reachable"], true);
+    assert_eq!(body["database"]["stats"]["users"], 2);
+    assert_eq!(body["database"]["stats"]["sessions"], 2);
+    assert_eq!(body["config"]["tls"], "off");
+    assert!(body["uptime_secs"].is_number());
+}
+
+#[tokio::test]
+async fn admin_lists_users_in_pages_without_secrets() {
+    let (public, internal) = admin_apps();
+    for i in 0..3 {
+        signup(&public, &format!("page{i}@example.com")).await;
+    }
+
+    let (status, first) = Req::new("GET", "/v1/admin/users?limit=2")
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["users"].as_array().unwrap().len(), 2);
+    let cursor = s(&first, "next_cursor").to_string();
+    assert!(
+        !first.to_string().contains("password"),
+        "no password hashes"
+    );
+
+    let (_, second) = Req::new("GET", &format!("/v1/admin/users?limit=2&cursor={cursor}"))
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(second["users"].as_array().unwrap().len(), 1);
+    assert!(second["next_cursor"].is_null());
+
+    let mut emails: Vec<String> = first["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(second["users"].as_array().unwrap())
+        .map(|u| u["email"].as_str().unwrap().to_string())
+        .collect();
+    emails.sort();
+    assert_eq!(
+        emails,
+        [
+            "page0@example.com",
+            "page1@example.com",
+            "page2@example.com"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn admin_looks_up_users_by_email_and_id() {
+    let (public, internal) = admin_apps();
+    let body = signup(&public, "findme@example.com").await;
+    let id = body["user"]["id"].as_str().unwrap().to_string();
+
+    let (_, by_email) = Req::new("GET", "/v1/admin/users?email=FindMe@Example.com")
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(by_email["users"][0]["id"], id.as_str());
+
+    let (_, by_id) = Req::new("GET", &format!("/v1/admin/users?id={id}"))
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(by_id["users"][0]["email"], "findme@example.com");
+
+    let (_, none) = Req::new("GET", "/v1/admin/users?email=nobody@example.com")
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(none["users"].as_array().unwrap().len(), 0);
+
+    let (status, _) = Req::new("GET", "/v1/admin/users?id=not-a-uuid")
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn admin_user_detail_shows_sessions_without_token_hashes() {
+    let (public, internal) = admin_apps();
+    let body = signup(&public, "devices@example.com").await;
+    let id = body["user"]["id"].as_str().unwrap().to_string();
+    Req::new("POST", "/v1/auth/login")
+        .header("user-agent", "TestBrowser/1.0")
+        .json(json!({ "email": "devices@example.com", "password": "correct horse battery" }))
+        .send(&public)
+        .await;
+
+    let (status, detail) = Req::new("GET", &format!("/v1/admin/users/{id}"))
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["user"]["email"], "devices@example.com");
+    let sessions = detail["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert!(
+        sessions
+            .iter()
+            .any(|s| s["user_agent"] == "TestBrowser/1.0")
+    );
+    assert!(sessions.iter().all(|s| s["expired"] == false));
+    assert!(!detail.to_string().contains("hash"), "no token hashes");
+
+    let (status, _) = Req::new("GET", &format!("/v1/admin/users/{}", uuid::Uuid::nil()))
+        .bearer(ADMIN_TOKEN)
+        .send(&internal)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
