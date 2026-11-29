@@ -1,8 +1,8 @@
 name: auth-service
 
 on:
+  # Every branch, so changes are compiled and tested before they're merged.
   push:
-    branches: [main]
     paths: ["auth-service/**", ".github/workflows/auth-service.yml"]
   pull_request:
     paths: ["auth-service/**", ".github/workflows/auth-service.yml"]
