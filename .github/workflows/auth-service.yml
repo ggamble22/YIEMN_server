@@ -40,5 +40,7 @@ jobs:
           context: auth-service
           push: false
           tags: auth-service:${{ github.sha }}
+          # The Dockerfile fetches source from GitHub; build this exact commit.
+          build-args: GIT_REF=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

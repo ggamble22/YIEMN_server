@@ -43,6 +43,8 @@ services:
       AWS_SECRET_ACCESS_KEY: local
       AWS_REGION: us-east-1
       JWT_SECRET: local-dev-secret-change-me-at-least-32-bytes
+      # Admin dashboard at http://localhost:9090/admin (sign in with this token).
+      ADMIN_TOKEN: local-dev-admin-token-change-me-0123456789
       JWT_ISSUER: yiemn-auth
       LOG_FORMAT: pretty
       RUST_LOG: info,auth_service=debug

@@ -52,7 +52,11 @@ All errors share one shape: `{"error": {"code": "...", "message": "..."}}`.
 | GET | `/v1/photos/{key}` | – | – | 200 `image/jpeg` (the URL in a user's `icon`) |
 | GET | `/healthz` | – | – | liveness |
 | GET | `/readyz` | – | – | readiness (checks DynamoDB) |
-| GET | `:9090/metrics` | – | – | Prometheus (separate port, never public) |
+| GET | `:9090/metrics` | – | – | Prometheus (internal port, never public) |
+| GET | `:9090/admin` | – | – | Admin dashboard page (internal port; see [Admin dashboard](#admin-dashboard)) |
+| GET | `:9090/v1/admin/status` | Admin token | – | Server, database and activity status |
+| GET | `:9090/v1/admin/users` | Admin token | `?limit=&cursor=` or `?email=` / `?id=` | Page of accounts, or one lookup |
+| GET | `:9090/v1/admin/users/{id}` | Admin token | – | One account and its signed-in devices |
 
 Roles: `student` (default), `parent`, `educator`. `admin` cannot be self-assigned.
 
@@ -109,7 +113,8 @@ Photos themselves live in S3, not DynamoDB. Signup writes the profile and email 
 
 ```
 src/
-  main.rs            startup, metrics server, graceful shutdown
+  main.rs            startup, public + internal servers, graceful shutdown
+  admin/             admin dashboard: page (index.html), status + accounts API
   lib.rs             router + middleware stack
   config.rs          env-var config
   routes/            HTTP handlers (auth, users, health)
@@ -152,6 +157,7 @@ Handlers only see the `Repo`, `PhotoStore` and `Moderator` traits, so the storag
 | `TLS_CERT_PATH` / `TLS_KEY_PATH` | – | Serve HTTPS with this certificate and key (PEM). See [HTTPS](#https) |
 | `TLS_SELF_SIGNED` | `false` | Generate a certificate at startup. Local development only |
 | `TLS_SELF_SIGNED_HOSTS` | `localhost,127.0.0.1` | Names the self-signed certificate is valid for |
+| `ADMIN_TOKEN` | – | Enables the admin dashboard; at least 32 characters (`openssl rand -base64 32`). Unset = disabled |
 | `BIND_ADDR` / `METRICS_ADDR` | `0.0.0.0:8443` with TLS, else `0.0.0.0:8080` / `:9090` | |
 | `LOG_FORMAT` | `json` | `pretty` for local |
 
@@ -169,14 +175,31 @@ It listens on 8443 rather than 443 because the container runs as a non-root user
 
 **In Kubernetes, TLS is handled by the ingress** (cert-manager certificate on `auth.example.com`), and pods stay on plain HTTP inside the cluster. To encrypt that hop too, mount a TLS secret, set `TLS_CERT_PATH`/`TLS_KEY_PATH`, switch the probes to `scheme: HTTPS` on port 8443, and add `nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"` to the ingress.
 
-The metrics port (9090) stays plain HTTP; it's only reachable from inside the cluster.
+The internal port (9090: metrics and the admin dashboard) stays plain HTTP; it's only reachable from inside the cluster or through `kubectl port-forward`.
+
+## Admin dashboard
+
+A read-only web page showing server health, database status, activity counters and the stored accounts (with each account's signed-in devices). It never shows password or token hashes.
+
+- **Turn it on** by setting `ADMIN_TOKEN` (at least 32 characters). Without it, the dashboard doesn't exist (404).
+- **Where:** `/admin` on the **internal port** (9090), next to `/metrics`, never on the public port. Locally with Docker Compose: <http://localhost:9090/admin>, signing in with the `ADMIN_TOKEN` from `docker-compose.yml`.
+- **In Kubernetes** it isn't exposed to the internet. Reach it through an encrypted tunnel:
+  ```bash
+  kubectl -n auth port-forward deploy/auth-service 9090:9090
+  # then open http://localhost:9090/admin
+  ```
+- **What it shows:** status and uptime, HTTPS mode, database reachability and latency, item count and table size (DynamoDB updates these about every 6 hours), request/sign-up/login/rate-limit/photo counters since that instance started (each replica reports its own; use Prometheus for fleet totals), key settings, and an account browser with exact email or user-ID lookup.
+- **Cost on DynamoDB:** looking up one account is a single read. Browsing pages is a Scan, so each page costs reads roughly proportional to the items scanned; fine for occasional admin use.
+- Every admin API call is logged (`admin API access`), and failed sign-ins are counted (`admin_auth_failures_total`).
+
+The token is a shared secret: store it in a password manager, rotate it by changing the Kubernetes secret and restarting, and remember that the dashboard shows children's personal data (names and emails), so only give it to people who need it.
 
 ## Deploying
 
 1. `infra/terraform`: creates the table (on-demand, TTL, point-in-time recovery, encryption, deletion protection), a private encrypted S3 bucket for photos, and a least-privilege IAM role for IRSA (DynamoDB, the bucket's `avatars/` prefix, and Rekognition moderation).
 2. Put the role ARN in `k8s/serviceaccount.yaml`, your image in `k8s/kustomization.yaml`, your domain in `k8s/ingress.yaml`, and the bucket name and photo URL base in `k8s/configmap.yaml`.
 3. Put a CDN (e.g. CloudFront) in front of `https://<your-domain>/v1/photos/*` with your ingress as the origin, and set `PHOTO_PUBLIC_BASE_URL` to the CDN URL. Photos are immutable and sent with `Cache-Control: immutable`, so the CDN serves almost all photo traffic.
-4. Create the secret: `kubectl -n auth create secret generic auth-service --from-literal=JWT_SECRET="$(openssl rand -base64 48)"`.
+4. Create the secret: `kubectl -n auth create secret generic auth-service --from-literal=JWT_SECRET="$(openssl rand -base64 48)"` (add `--from-literal=ADMIN_TOKEN="$(openssl rand -base64 32)"` to enable the admin dashboard).
 5. `kubectl apply -k k8s/`.
 
 The deployment runs ≥ 3 replicas spread across zones, autoscales on CPU (3–60 pods), uses a PodDisruptionBudget, zero-downtime rolling updates, drains connections on SIGTERM, and runs as non-root with a read-only filesystem in a distroless image.

@@ -135,6 +135,8 @@ data "aws_iam_policy_document" "dynamodb" {
       "dynamodb:UpdateItem",
       "dynamodb:DeleteItem",
       "dynamodb:Query",
+      "dynamodb:Scan",          # admin dashboard: browse accounts
+      "dynamodb:DescribeTable", # admin dashboard: table size
       "dynamodb:BatchWriteItem",
       "dynamodb:ConditionCheckItem",
     ]

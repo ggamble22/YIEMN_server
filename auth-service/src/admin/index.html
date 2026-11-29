@@ -68,7 +68,7 @@
   .card .v { font-size: 22px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .card .s { color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
 
-  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+  .kv { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
   .kv dt { color: var(--muted); }
   .kv dd { margin: 0; overflow-wrap: anywhere; }
 
@@ -83,7 +83,7 @@
   tbody tr { cursor: pointer; }
   tbody tr:hover { background: var(--chip); }
   tbody tr:last-child td { border-bottom: 0; }
-  td.wrap { white-space: normal; overflow-wrap: anywhere; }
+  td.wrap { white-space: normal; min-width: 150px; overflow-wrap: break-word; }
   .empty { padding: 28px; text-align: center; color: var(--muted); }
   .pager { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
   .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--chip); display: inline-grid; place-items: center;
@@ -238,8 +238,12 @@ const fmtNum = (n) => (n == null ? "–" : Number(n).toLocaleString());
 const fmtDate = (s) => (s ? new Date(s).toLocaleString() : "–");
 function fmtDuration(secs) {
   if (secs == null) return "–";
-  const d = Math.floor(secs / 86400), h = Math.floor(secs % 86400 / 3600), m = Math.floor(secs % 3600 / 60);
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${secs % 60}s`;
+  const parts = [[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]]
+    .map(([n, u]) => [Math.floor(secs / n) % ({ d: Infinity, h: 24, m: 60, s: 60 })[u], u])
+    .filter(([v]) => v > 0)
+    .slice(0, 2)
+    .map(([v, u]) => v + u);
+  return parts.length ? parts.join(" ") : "0s";
 }
 function fmtBytes(b) {
   if (b == null) return "–";
@@ -261,7 +265,7 @@ function avatar(user) {
     img.onerror = () => { span.textContent = initials(user); };
     span.append(img);
   } else {
-    span.textContent = icon && icon.type === "preset" ? icon.id.slice(0, 2).toUpperCase() : initials(user);
+    span.textContent = initials(user);
     if (icon && icon.type === "preset") span.title = "Preset icon: " + icon.id;
   }
   return span;
