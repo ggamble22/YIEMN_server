@@ -224,6 +224,23 @@ A read-only web page showing server health, database status, activity counters a
 
 The token is a shared secret: store it in a password manager, rotate it by changing the Kubernetes secret and restarting, and remember that the dashboard shows children's personal data (names and emails), so only give it to people who need it.
 
+## SSH and SCP on port 7022
+
+Docker Compose includes a small `ssh-forward` service that forwards port **7022** to this machine's own SSH server on port 22. SCP uses the same connection, so one port covers both:
+
+```bash
+ssh -p 7022 you@your-server
+scp -P 7022 backup.tar.gz you@your-server:~/
+```
+
+(Note the capital `-P` for `scp`.)
+
+- The machine must already run an SSH server on port 22. On Windows, that's **Settings → System → Optional features → OpenSSH Server**, then start the "OpenSSH SSH Server" service. Most Linux servers have one already.
+- Open port 7022 in the firewall / router / cloud security group if you'll connect from outside.
+- Connections arrive through Docker, so the SSH server's logs show Docker's internal address rather than the real client address (this affects tools like fail2ban).
+- On a public server, use SSH keys and turn off password logins (`PasswordAuthentication no` in `sshd_config`). Bots scan every open port, 7022 included.
+- Don't want it? Run `docker compose stop ssh-forward`, or delete the service from `docker-compose.yml`.
+
 ## Deploying
 
 1. `infra/terraform`: creates the table (on-demand, TTL, point-in-time recovery, encryption, deletion protection), a private encrypted S3 bucket for photos, and a least-privilege IAM role for IRSA (DynamoDB, the bucket's `avatars/` prefix, and Rekognition moderation).
