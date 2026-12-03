@@ -154,7 +154,7 @@ Handlers only see the `Repo`, `PhotoStore` and `Moderator` traits, so the storag
 | `PHOTO_MODERATION_MIN_CONFIDENCE` | `60` | Rekognition label confidence (0–100) that rejects a photo. Lower = stricter |
 | `PHOTO_ICON_ROLES` | all roles | Who may upload photos, e.g. `parent,educator`. Everyone can still use presets |
 | `MAX_CONCURRENT_PHOTO_JOBS` | `2` | Image decodes per pod (each up to ~100 MiB) |
-| `TLS_CERT_PATH` / `TLS_KEY_PATH` | – | Serve HTTPS with this certificate and key (PEM). See [HTTPS](#https) |
+| `TLS_CERT_PATH` / `TLS_KEY_PATH` | – | Serve HTTPS with this certificate and key (PEM). Reloaded automatically when the files change. See [HTTPS](#https) |
 | `TLS_SELF_SIGNED` | `false` | Generate a certificate at startup. Local development only |
 | `TLS_SELF_SIGNED_HOSTS` | `localhost,127.0.0.1` | Names the self-signed certificate is valid for |
 | `ADMIN_TOKEN` | – | Enables the admin dashboard; at least 32 characters (`openssl rand -base64 32`). Unset = disabled |
@@ -172,6 +172,36 @@ The server can terminate TLS itself, on port **8443** by default:
 | neither | Plain HTTP on 8080 |
 
 It listens on 8443 rather than 443 because the container runs as a non-root user, and ports below 1024 need extra privileges. Map 443 to it instead: Docker Compose publishes `443:8443`, so `https://localhost` works.
+
+### Let's Encrypt on a single server (Docker Compose)
+
+For a server you run yourself with Docker Compose (a VPS or a machine with a public IP), one script gets a free, trusted certificate and keeps it renewed.
+
+**Before you run it:** point your domain's DNS at the server, and open ports **80** and **443** to it (firewall, router port forwarding, or cloud security group). Let's Encrypt checks you own the domain over port 80.
+
+```bash
+# Linux / macOS / WSL / Git Bash
+./scripts/letsencrypt.sh api.example.com you@example.com --staging   # test run first
+./scripts/letsencrypt.sh api.example.com you@example.com             # real certificate
+```
+```powershell
+# Windows PowerShell
+.\scripts\letsencrypt.ps1 api.example.com you@example.com -Staging
+.\scripts\letsencrypt.ps1 api.example.com you@example.com
+```
+
+Do the `--staging` run first. Let's Encrypt limits real certificates to a few per week for each domain, and a test run doesn't count. Staging certificates aren't trusted by browsers; the second run swaps in the real one.
+
+What the script does:
+1. **Creates `.env`** with strong random `JWT_SECRET` and `ADMIN_TOKEN` values (keeping any already there), and sets `COMPOSE_FILE` so `docker compose` always includes `docker-compose.letsencrypt.yml` from then on.
+2. **Gets the certificate** with certbot, which answers Let's Encrypt's check on port 80.
+3. **Starts everything** with `docker compose up -d`.
+
+**Staying up to date:** the `certbot` service runs alongside the server and checks twice a day, renewing when the certificate is within 30 days of expiring (certificates last 90 days). After a renewal, a hook copies the new files to a shared volume, and the server loads them within a minute **without restarting**. Check with `docker compose logs certbot`. Renewal only happens while the stack is running, so keep it running (or restart it with `docker compose up -d` after a reboot; the services restart automatically if Docker does).
+
+The Let's Encrypt add-on also locks the server down for the internet: the database port is no longer published, the internal port (metrics and admin dashboard) only listens on the server itself (reach it with `ssh -L 9090:localhost:9090 you@server`), and the development secrets in `docker-compose.yml` are replaced by the ones in `.env`.
+
+> This Compose setup still uses **DynamoDB Local in memory** and **in-memory photo storage**, so accounts and photos are lost whenever the containers restart. Before real users sign up, point it at AWS DynamoDB and S3 (`DYNAMODB_ENDPOINT` unset, real AWS credentials, `PHOTO_STORAGE=s3`, `PHOTO_MODERATION=rekognition`), or deploy with Kubernetes.
 
 **In Kubernetes, TLS is handled by the ingress** (cert-manager certificate on `auth.example.com`), and pods stay on plain HTTP inside the cluster. To encrypt that hop too, mount a TLS secret, set `TLS_CERT_PATH`/`TLS_KEY_PATH`, switch the probes to `scheme: HTTPS` on port 8443, and add `nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"` to the ingress.
 
