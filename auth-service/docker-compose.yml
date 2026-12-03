@@ -21,6 +21,21 @@ services:
     # script was checked out or edited on Windows.
     entrypoint: ["/bin/sh", "-c", "tr -d '\\r' < /scripts/create-table.sh | /bin/sh"]
 
+  # Forwards port 7022 on this machine to the machine's own SSH server
+  # (port 22), so SSH and SCP work on 7022:
+  #   ssh -p 7022 you@your-server
+  #   scp -P 7022 file.txt you@your-server:/path/
+  # The machine itself must be running an SSH server (on Windows: Settings >
+  # System > Optional features > OpenSSH Server).
+  ssh-forward:
+    image: alpine/socat:latest
+    restart: unless-stopped
+    ports: ["7022:7022"]
+    # host.docker.internal = the machine Docker runs on (built in on Docker
+    # Desktop; the extra_hosts line makes it work on Linux too).
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command: ["TCP-LISTEN:7022,fork,reuseaddr", "TCP:host.docker.internal:22"]
+
   auth-service:
     build:
       context: .

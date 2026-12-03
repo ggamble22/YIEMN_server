@@ -109,6 +109,15 @@ async fn main() -> anyhow::Result<()> {
 
     match tls::server_config(&config.tls).await? {
         Some(tls_config) => {
+            if let tls::TlsMode::Files { cert, key } = &config.tls {
+                // Pick up renewed certificates (e.g. Let's Encrypt) without a restart.
+                tls::spawn_reloader(
+                    tls_config.clone(),
+                    cert.clone(),
+                    key.clone(),
+                    Duration::from_secs(60),
+                );
+            }
             if matches!(config.tls, tls::TlsMode::SelfSigned { .. }) {
                 tracing::warn!(
                     "serving HTTPS with a SELF-SIGNED certificate: for local development only"

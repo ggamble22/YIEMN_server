@@ -1,0 +1,52 @@
+# Add-on for running on a public server with a real Let's Encrypt certificate.
+# Set up once with scripts/letsencrypt.sh (or .ps1), which also makes plain
+# `docker compose up -d` use this file from then on (COMPOSE_FILE in .env).
+#
+# Needs Docker Compose 2.24 or newer (for !override / !reset).
+
+services:
+  # Renews the certificate when it's within 30 days of expiry (certbot checks
+  # twice a day). Uses port 80 for Let's Encrypt's HTTP check.
+  certbot:
+    image: certbot/certbot:latest
+    restart: unless-stopped
+    ports: ["80:80"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certs:/certs
+      - ./scripts/certbot-deploy-hook.sh:/hooks/deploy.sh:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        trap exit TERM
+        while :; do
+          certbot renew --standalone --quiet --deploy-hook "sh /hooks/deploy.sh"
+          sleep 12h & wait $${!}
+        done
+
+  auth-service:
+    restart: unless-stopped
+    # HTTPS for everyone; the internal port (metrics + admin dashboard) only
+    # from this machine. Reach the dashboard over SSH:
+    #   ssh -L 9090:localhost:9090 you@your-server  ->  http://localhost:9090/admin
+    ports: !override ["443:8443", "127.0.0.1:9090:9090"]
+    volumes:
+      - certs:/certs:ro
+    environment:
+      TLS_SELF_SIGNED: "false"
+      TLS_CERT_PATH: /certs/tls.crt
+      TLS_KEY_PATH: /certs/tls.key
+      # Real secrets from .env (the setup script generates them), never the
+      # development values in docker-compose.yml.
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (scripts/letsencrypt.sh creates it)}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env (scripts/letsencrypt.sh creates it)}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+
+  # Don't expose the local database to the internet.
+  dynamodb:
+    ports: !reset []
+
+volumes:
+  letsencrypt: {}
+  certs: {}
