@@ -65,6 +65,15 @@ impl RateLimiter {
         }
     }
 
+    /// True if `ip` has used up its allowance in the current window
+    /// (doesn't count as a hit).
+    pub fn is_blocked(&self, ip: IpAddr) -> bool {
+        self.is_enabled()
+            && self.buckets.get(&ip).is_some_and(|w| {
+                Instant::now().duration_since(w.started) < self.window && w.count >= self.limit
+            })
+    }
+
     /// Drop expired windows so memory stays bounded. Call periodically.
     pub fn purge_expired(&self) {
         let now = Instant::now();
@@ -75,7 +84,11 @@ impl RateLimiter {
 
 pub async fn rate_limit(State(state): State<AppState>, req: Request, next: Next) -> Response {
     if state.limiter.is_enabled() {
-        if let Some(ip) = client_ip(&req, state.config.trust_forwarded_for) {
+        if let Some(ip) = client_ip(
+            req.headers(),
+            req.extensions(),
+            state.config.trust_forwarded_for,
+        ) {
             if !state.limiter.check(ip) {
                 ::metrics::counter!("auth_rate_limited_total").increment(1);
                 return ApiError::TooManyRequests.into_response();
@@ -85,12 +98,15 @@ pub async fn rate_limit(State(state): State<AppState>, req: Request, next: Next)
     next.run(req).await
 }
 
-fn client_ip(req: &Request, trust_forwarded_for: bool) -> Option<IpAddr> {
+pub fn client_ip(
+    headers: &axum::http::HeaderMap,
+    extensions: &axum::http::Extensions,
+    trust_forwarded_for: bool,
+) -> Option<IpAddr> {
     if trust_forwarded_for {
         // Right-most entry = the address our trusted proxy saw. Left-most
         // entries are client-supplied and trivially spoofable.
-        let forwarded = req
-            .headers()
+        let forwarded = headers
             .get("x-forwarded-for")
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.rsplit(',').next())
@@ -99,7 +115,7 @@ fn client_ip(req: &Request, trust_forwarded_for: bool) -> Option<IpAddr> {
             return forwarded;
         }
     }
-    req.extensions()
+    extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(addr)| addr.ip())
 }
@@ -117,6 +133,18 @@ mod tests {
         assert!(rl.check(a));
         assert!(!rl.check(a));
         assert!(rl.check(b), "other clients unaffected");
+    }
+
+    #[test]
+    fn is_blocked_peeks_without_counting() {
+        let rl = RateLimiter::per_minute(2);
+        let a: IpAddr = "10.0.0.1".parse().unwrap();
+        assert!(!rl.is_blocked(a));
+        rl.check(a);
+        assert!(!rl.is_blocked(a));
+        rl.check(a);
+        assert!(rl.is_blocked(a));
+        assert!(rl.is_blocked(a), "peeking doesn't change anything");
     }
 
     #[test]

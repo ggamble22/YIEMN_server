@@ -949,3 +949,74 @@ async fn admin_user_detail_shows_sessions_without_token_hashes() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+// ---------- admin dashboard on the public port (ADMIN_PUBLIC) ----------
+
+fn public_admin_app() -> Router {
+    let mut config = Config::test_default();
+    config.admin_token = Some(ADMIN_TOKEN.into());
+    config.admin_public = true;
+    config.trust_forwarded_for = true; // lets tests pick the client IP
+    let state = AppState::new(
+        config,
+        Arc::new(MemoryRepo::default()),
+        Arc::new(MemoryPhotoStore::default()),
+        Arc::new(NoModeration),
+    )
+    .unwrap();
+    app(state)
+}
+
+#[tokio::test]
+async fn admin_can_be_served_on_the_public_port() {
+    let public = public_admin_app();
+    let (status, headers, _) = get_raw(&public, "/admin").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY");
+
+    signup(&public, "pub@example.com").await;
+    let (status, body) = Req::new("GET", "/v1/admin/users?email=pub@example.com")
+        .bearer(ADMIN_TOKEN)
+        .send(&public)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["users"][0]["email"], "pub@example.com");
+    assert_eq!(
+        Req::new("GET", "/v1/admin/status").send(&public).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn repeated_wrong_admin_tokens_block_that_address() {
+    let public = public_admin_app();
+    let attempt = |ip: &'static str, token: &'static str| {
+        let app = public.clone();
+        async move {
+            Req::new("GET", "/v1/admin/status")
+                .header("x-forwarded-for", ip)
+                .bearer(token)
+                .send(&app)
+                .await
+                .0
+        }
+    };
+    let wrong = "wrong-token-wrong-token-wrong-token-wrong";
+    for _ in 0..auth_service::state::ADMIN_FAILURES_PER_MINUTE {
+        assert_eq!(
+            attempt("203.0.113.9", wrong).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    // Now blocked, even with the right token, until the minute is up.
+    assert_eq!(
+        attempt("203.0.113.9", wrong).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        attempt("203.0.113.9", ADMIN_TOKEN).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // Other addresses are unaffected.
+    assert_eq!(attempt("198.51.100.4", ADMIN_TOKEN).await, StatusCode::OK);
+}

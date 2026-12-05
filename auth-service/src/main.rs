@@ -82,16 +82,22 @@ async fn main() -> anyhow::Result<()> {
     let mut state = AppState::new(config.clone(), repo, photos, moderator)?;
     state.metrics = Some(metrics.clone());
     if config.admin_token.is_some() {
-        tracing::info!("admin dashboard enabled at /admin");
+        if config.admin_public {
+            tracing::info!("admin dashboard enabled at /admin on the public and internal ports");
+        } else {
+            tracing::info!("admin dashboard enabled at /admin on the internal port");
+        }
     }
 
     // Keep the rate limiter's memory bounded.
     let limiter = state.limiter.clone();
+    let admin_failures = state.admin_failures.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         loop {
             tick.tick().await;
             limiter.purge_expired();
+            admin_failures.purge_expired();
         }
     });
 

@@ -44,6 +44,10 @@ pub struct Config {
     pub tls: TlsMode,
     /// Secret for the admin dashboard (`/admin`). `None` disables it entirely.
     pub admin_token: Option<String>,
+    /// Also serve the dashboard on the public (HTTPS) port, e.g.
+    /// `https://example.com/admin`. Off by default: then it's only on the
+    /// internal port.
+    pub admin_public: bool,
     pub metrics_addr: SocketAddr,
     pub storage: StorageBackend,
     pub dynamodb_table: String,
@@ -209,6 +213,8 @@ impl Config {
         if admin_token.as_ref().is_some_and(|t| t.len() < 32) {
             bail!("ADMIN_TOKEN must be at least 32 characters (try `openssl rand -base64 32`)");
         }
+        let admin_public = parse_env::<bool>("ADMIN_PUBLIC", "false")?;
+        check_admin_public(admin_public, admin_token.as_deref())?;
 
         let default_hashes = std::thread::available_parallelism()
             .map(|n| n.get() * 2)
@@ -218,6 +224,7 @@ impl Config {
             bind_addr: parse_env("BIND_ADDR", default_bind)?,
             tls,
             admin_token,
+            admin_public,
             metrics_addr: parse_env("METRICS_ADDR", "0.0.0.0:9090")?,
             storage,
             dynamodb_table: env_or("DYNAMODB_TABLE", "auth"),
@@ -255,6 +262,7 @@ impl Config {
             bind_addr: "127.0.0.1:0".parse().expect("valid addr"),
             tls: TlsMode::Off,
             admin_token: None,
+            admin_public: false,
             metrics_addr: "127.0.0.1:0".parse().expect("valid addr"),
             storage: StorageBackend::Memory,
             dynamodb_table: "auth-test".into(),
@@ -306,4 +314,38 @@ where
     let raw = env_or(key, default);
     raw.parse::<T>()
         .map_err(|e| anyhow::anyhow!("invalid value for {key} (`{raw}`): {e}"))
+}
+
+/// Development tokens from this repo's own config files. The repo is public,
+/// so these are public knowledge.
+const DEV_TOKEN_PREFIX: &str = "local-dev-";
+
+/// Refuse to put the dashboard on the internet without a real token.
+pub fn check_admin_public(admin_public: bool, admin_token: Option<&str>) -> anyhow::Result<()> {
+    if !admin_public {
+        return Ok(());
+    }
+    match admin_token {
+        None => bail!("ADMIN_PUBLIC=true needs ADMIN_TOKEN to be set"),
+        Some(t) if t.starts_with(DEV_TOKEN_PREFIX) => bail!(
+            "ADMIN_PUBLIC=true can't use the development ADMIN_TOKEN from this repo \
+             (anyone can read it); set a random one, e.g. `openssl rand -base64 32`"
+        ),
+        Some(_) => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_admin_needs_a_real_token() {
+        assert!(check_admin_public(false, None).is_ok());
+        assert!(check_admin_public(true, None).is_err());
+        assert!(
+            check_admin_public(true, Some("local-dev-admin-token-change-me-0123456789")).is_err()
+        );
+        assert!(check_admin_public(true, Some("q8Zr3kT0xV7mN2pL5sW9yB4cF6hJ1dG8aE0uR3tY")).is_ok());
+    }
 }
