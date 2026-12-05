@@ -66,10 +66,14 @@ pub fn app(state: AppState) -> Router {
                 .layer(DefaultBodyLimit::max(state.config.photo_max_bytes)),
         );
 
-    let api_v1 = Router::new()
+    let mut api_v1 = Router::new()
         .nest("/auth", auth_routes)
         .nest("/users", user_routes)
         .route("/photos/{*key}", get(routes::users::get_photo));
+    let admin_public = state.config.admin_public;
+    if admin_public {
+        api_v1 = api_v1.nest("/admin", admin_api());
+    }
 
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(state.config.cors_allowed_origins.clone()))
@@ -82,10 +86,15 @@ pub fn app(state: AppState) -> Router {
         ])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
 
-    Router::new()
+    let mut public = Router::new()
         .route("/healthz", get(routes::health::healthz))
         .route("/readyz", get(routes::health::readyz))
-        .nest("/v1", api_v1)
+        .nest("/v1", api_v1);
+    if admin_public {
+        // Opt-in (ADMIN_PUBLIC=true): the dashboard on the public HTTPS port.
+        public = public.route("/admin", get(admin::page));
+    }
+    public
         // route_layer so the matched route template (not the raw path) is the metric label.
         .route_layer(axum_mw::from_fn(middleware::metrics::track_metrics))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -106,15 +115,10 @@ pub fn app(state: AppState) -> Router {
 /// `kubectl port-forward`.
 #[allow(deprecated)] // see `app`
 pub fn internal_app(state: AppState) -> Router {
-    let admin_api = Router::new()
-        .route("/status", get(admin::status))
-        .route("/users", get(admin::users))
-        .route("/users/{id}", get(admin::user_detail));
-
     Router::new()
         .route("/metrics", get(admin::prometheus))
         .route("/admin", get(admin::page))
-        .nest("/v1/admin", admin_api)
+        .nest("/v1/admin", admin_api())
         // So photo icons with relative URLs also show in the dashboard.
         .route("/v1/photos/{*key}", get(routes::users::get_photo))
         .layer(
@@ -123,4 +127,11 @@ pub fn internal_app(state: AppState) -> Router {
                 .layer(TimeoutLayer::new(state.config.request_timeout)),
         )
         .with_state(state)
+}
+
+fn admin_api() -> Router<AppState> {
+    Router::new()
+        .route("/status", get(admin::status))
+        .route("/users", get(admin::users))
+        .route("/users/{id}", get(admin::user_detail))
 }

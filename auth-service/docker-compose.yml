@@ -5,7 +5,8 @@ services:
   dynamodb:
     image: amazon/dynamodb-local:latest
     command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
-    ports: ["8000:8000"]
+    # Only reachable from this machine.
+    ports: ["127.0.0.1:8000:8000"]
 
   create-table:
     image: amazon/aws-cli:latest
@@ -49,7 +50,7 @@ services:
         condition: service_completed_successfully
     # HTTPS on the standard port: https://localhost  ->  container port 8443.
     # If 443 is already taken on your machine, use e.g. "8443:8443" instead.
-    ports: ["443:8443", "9090:9090"]
+    ports: ["443:8443", "127.0.0.1:9090:9090"]
     environment:
       STORAGE_BACKEND: dynamodb
       DYNAMODB_TABLE: auth

@@ -157,6 +157,7 @@ Handlers only see the `Repo`, `PhotoStore` and `Moderator` traits, so the storag
 | `TLS_CERT_PATH` / `TLS_KEY_PATH` | – | Serve HTTPS with this certificate and key (PEM). Reloaded automatically when the files change. See [HTTPS](#https) |
 | `TLS_SELF_SIGNED` | `false` | Generate a certificate at startup. Local development only |
 | `TLS_SELF_SIGNED_HOSTS` | `localhost,127.0.0.1` | Names the self-signed certificate is valid for |
+| `ADMIN_PUBLIC` | `false` | Also serve the dashboard at `/admin` on the public HTTPS port. Needs a real (non-development) `ADMIN_TOKEN` |
 | `ADMIN_TOKEN` | – | Enables the admin dashboard; at least 32 characters (`openssl rand -base64 32`). Unset = disabled |
 | `BIND_ADDR` / `METRICS_ADDR` | `0.0.0.0:8443` with TLS, else `0.0.0.0:8080` / `:9090` | |
 | `LOG_FORMAT` | `json` | `pretty` for local |
@@ -213,6 +214,7 @@ A read-only web page showing server health, database status, activity counters a
 
 - **Turn it on** by setting `ADMIN_TOKEN` (at least 32 characters). Without it, the dashboard doesn't exist (404).
 - **Where:** `/admin` on the **internal port** (9090), next to `/metrics`, never on the public port. Locally with Docker Compose: <http://localhost:9090/admin>, signing in with the `ADMIN_TOKEN` from `docker-compose.yml`.
+- **On the public HTTPS address too** (optional): set `ADMIN_PUBLIC=true` and the dashboard is also at `https://<your-domain>/admin`. The Let's Encrypt setup turns this on (set `ADMIN_PUBLIC=false` in `.env` to turn it off). The server refuses to start with `ADMIN_PUBLIC=true` and the development token from this repo, since anyone can read that. After 10 wrong tokens in a minute from one address, that address is blocked for the rest of the minute.
 - **In Kubernetes** it isn't exposed to the internet. Reach it through an encrypted tunnel:
   ```bash
   kubectl -n auth port-forward deploy/auth-service 9090:9090

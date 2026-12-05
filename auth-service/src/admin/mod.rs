@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::{
     config::{PhotoModeration, PhotoStorage, StorageBackend},
     error::ApiError,
+    middleware::rate_limit::client_ip,
     models::{PublicUser, Session},
     state::AppState,
     tls::TlsMode,
@@ -52,6 +53,14 @@ impl FromRequestParts<AppState> for AdminAuth {
             .admin_token
             .as_deref()
             .ok_or(ApiError::NotFound)?;
+        let ip = client_ip(
+            &parts.headers,
+            &parts.extensions,
+            state.config.trust_forwarded_for,
+        );
+        if ip.is_some_and(|ip| state.admin_failures.is_blocked(ip)) {
+            return Err(ApiError::TooManyRequests);
+        }
         let presented = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -64,6 +73,10 @@ impl FromRequestParts<AppState> for AdminAuth {
             Ok(Self)
         } else {
             ::metrics::counter!("admin_auth_failures_total").increment(1);
+            tracing::warn!(ip = ?ip, path = %parts.uri.path(), "wrong admin token");
+            if let Some(ip) = ip {
+                state.admin_failures.check(ip); // count the failure
+            }
             Err(ApiError::Unauthorized)
         }
     }
