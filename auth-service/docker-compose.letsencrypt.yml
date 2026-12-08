@@ -27,10 +27,12 @@ services:
 
   auth-service:
     restart: unless-stopped
-    # HTTPS for everyone; the internal port (metrics + admin dashboard) only
-    # from this machine. Reach the dashboard over SSH:
-    #   ssh -L 9090:localhost:9090 you@your-server  ->  http://localhost:9090/admin
-    ports: !override ["443:8443", "127.0.0.1:9090:9090"]
+    # HTTPS for everyone. The internal port (9090: metrics + admin dashboard,
+    # plain HTTP) listens on all interfaces too, so other computers on your
+    # network can open http://<server-ip>:9090/admin. Don't forward 9090 in
+    # your router or open it in a cloud firewall; for access over the
+    # internet use https://<your-domain>/admin instead.
+    ports: !override ["443:8443", "0.0.0.0:9090:9090"]
     volumes:
       - certs:/certs:ro
     environment:
