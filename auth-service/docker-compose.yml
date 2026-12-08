@@ -50,7 +50,11 @@ services:
         condition: service_completed_successfully
     # HTTPS on the standard port: https://localhost  ->  container port 8443.
     # If 443 is already taken on your machine, use e.g. "8443:8443" instead.
-    ports: ["443:8443", "127.0.0.1:9090:9090"]
+    # 443 = the HTTPS API. 9090 = the internal port (admin dashboard at
+    # http://<this-machine>:9090/admin, and /metrics), reachable from other
+    # computers too. It's plain HTTP: keep 9090 out of your router's port
+    # forwarding / cloud firewall so it stays on your local network.
+    ports: ["443:8443", "0.0.0.0:9090:9090"]
     environment:
       STORAGE_BACKEND: dynamodb
       DYNAMODB_TABLE: auth
@@ -60,7 +64,9 @@ services:
       AWS_REGION: us-east-1
       JWT_SECRET: local-dev-secret-change-me-at-least-32-bytes
       # Admin dashboard at http://localhost:9090/admin (sign in with this token).
-      ADMIN_TOKEN: local-dev-admin-token-change-me-0123456789
+      # Development token (it's in this public repo). Set your own in .env:
+      #   ADMIN_TOKEN=<long random value>
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-local-dev-admin-token-change-me-0123456789}
       JWT_ISSUER: yiemn-auth
       LOG_FORMAT: pretty
       RUST_LOG: info,auth_service=debug

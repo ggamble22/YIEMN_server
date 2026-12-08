@@ -200,7 +200,7 @@ What the script does:
 
 **Staying up to date:** the `certbot` service runs alongside the server and checks twice a day, renewing when the certificate is within 30 days of expiring (certificates last 90 days). After a renewal, a hook copies the new files to a shared volume, and the server loads them within a minute **without restarting**. Check with `docker compose logs certbot`. Renewal only happens while the stack is running, so keep it running (or restart it with `docker compose up -d` after a reboot; the services restart automatically if Docker does).
 
-The Let's Encrypt add-on also locks the server down for the internet: the database port is no longer published, the internal port (metrics and admin dashboard) only listens on the server itself (reach it with `ssh -L 9090:localhost:9090 you@server`), and the development secrets in `docker-compose.yml` are replaced by the ones in `.env`.
+The Let's Encrypt add-on also locks the server down for the internet: the database port is no longer published, the internal port (metrics and admin dashboard, plain HTTP) is meant for your local network only, so don't forward port 9090 in your router or cloud firewall (from elsewhere use `https://<your-domain>/admin` or `ssh -L 9090:localhost:9090 you@server`), and the development secrets in `docker-compose.yml` are replaced by the ones in `.env`.
 
 > This Compose setup still uses **DynamoDB Local in memory** and **in-memory photo storage**, so accounts and photos are lost whenever the containers restart. Before real users sign up, point it at AWS DynamoDB and S3 (`DYNAMODB_ENDPOINT` unset, real AWS credentials, `PHOTO_STORAGE=s3`, `PHOTO_MODERATION=rekognition`), or deploy with Kubernetes.
 
@@ -213,7 +213,8 @@ The internal port (9090: metrics and the admin dashboard) stays plain HTTP; it's
 A read-only web page showing server health, database status, activity counters and the stored accounts (with each account's signed-in devices). It never shows password or token hashes.
 
 - **Turn it on** by setting `ADMIN_TOKEN` (at least 32 characters). Without it, the dashboard doesn't exist (404).
-- **Where:** `/admin` on the **internal port** (9090), next to `/metrics`, never on the public port. Locally with Docker Compose: <http://localhost:9090/admin>, signing in with the `ADMIN_TOKEN` from `docker-compose.yml`.
+- **Where:** `/admin` on the **internal port** (9090), next to `/metrics`. With Docker Compose: <http://localhost:9090/admin> on the server, or `http://<server-ip>:9090/admin` from another computer on the same network (Docker publishes 9090 on all interfaces; allow it through the server's firewall if needed). Sign in with `ADMIN_TOKEN`: set your own in `.env` (`ADMIN_TOKEN=<long random value>`); otherwise the development value in `docker-compose.yml` is used, which anyone can read in this repo.
+- **Keep 9090 on your local network.** It's plain HTTP, so don't forward it in your router or open it in a cloud firewall. For access over the internet, use the HTTPS address below or an SSH tunnel.
 - **On the public HTTPS address too** (optional): set `ADMIN_PUBLIC=true` and the dashboard is also at `https://<your-domain>/admin`. The Let's Encrypt setup turns this on (set `ADMIN_PUBLIC=false` in `.env` to turn it off). The server refuses to start with `ADMIN_PUBLIC=true` and the development token from this repo, since anyone can read that. After 10 wrong tokens in a minute from one address, that address is blocked for the rest of the minute.
 - **In Kubernetes** it isn't exposed to the internet. Reach it through an encrypted tunnel:
   ```bash
